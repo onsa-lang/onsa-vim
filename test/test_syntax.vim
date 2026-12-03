@@ -106,6 +106,33 @@ def g:Test_ftdetect()
   delete(dir, 'rf')
 enddef
 
+# 何にでも当てはまる判定（`* setfiletype txt`）が先にあっても onsa になる。
+def g:Test_ftdetect_overrides_catch_all()
+  augroup onsa_test_catch_all
+    autocmd!
+    autocmd BufNewFile,BufRead * setfiletype txt
+  augroup END
+  # 本物の利用者の設定と同じく、onsa の判定を catch-all の後に並べ直す。
+  augroup filetypedetect
+    autocmd! BufNewFile,BufRead *.onsa
+  augroup END
+  execute 'augroup filetypedetect | source ' .. fnameescape(g:onsa_test_repo .. '/ftdetect/onsa.vim') .. ' | augroup END'
+  const dir = tempname()
+  mkdir(dir, 'p')
+  try
+    execute 'edit ' .. fnameescape(dir .. '/main.onsa')
+    assert_equal('onsa', &filetype)
+    assert_equal('onsa', b:current_syntax)
+    bwipeout!
+  finally
+    augroup onsa_test_catch_all
+      autocmd!
+    augroup END
+    augroup! onsa_test_catch_all
+    delete(dir, 'rf')
+  endtry
+enddef
+
 # ---------------------------------------------------------------------------
 # コメント
 

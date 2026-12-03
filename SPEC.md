@@ -231,6 +231,8 @@ JSON の列は文字（Unicode のスカラー値）で数える。Vim の quick
 
 `*.onsa` を `filetype=onsa` にする（`ftdetect/onsa.vim`）。
 
+判定には `setfiletype` ではなく `set filetype=onsa` を使う。`setfiletype` は、同じイベントの中で先に filetype が決まっていると何もしない。そのため、利用者の設定に `autocmd BufRead,BufNewFile * setfiletype txt` のような何にでも当てはまる判定があり、それが先に読まれると `txt` のままになり、強調が効かない（実際に起きた）。`.onsa` は Onsa 専用の拡張子なので、上書きしてよい。
+
 ### 5.2 ftplugin
 
 | 設定 | 値 | 根拠 |
