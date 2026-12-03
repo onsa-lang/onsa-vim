@@ -205,7 +205,7 @@ pub fn demo(k: F32) -> F32 uses {Alloc} {
 - enum の列挙子はタプル形か単位形だけ（`pub enum Shape { Circle(F32), Rect(Point), Empty }`）。名前付きフィールドは struct で包む。`Option`・`Result` 以外の列挙子は式でもパターンでも `Shape.Circle(r)` と修飾する。パスの区切りは全て `.`（`::` は無い）。
 - タプル struct（newtype）と単位 struct は無い。`type Sample = F32` は別名で、新しい型を作らず、型パラメータを持てず、`impl` の対象に書けない（E0307）。自分を値として含む型は書けない（E0311。`Box` は無い）。
 - 型パラメータと型引数は `[ ]`（`fn f[T: Num](x: T)`、`Option[I32]`、`impl[T] W[T]`）。式の中でだけ `名前::[…]`: `clamp::[I32](5, 0, 3)`、`Buf::[F32].zeroed(4)`、`None::[I32]`、総称の enum は `E::[I32].B`。
-- const パラメータは `const N: U32` だけ（他の型はこの版では未対応、E0200）。配列の長さは整数リテラルか定数の名前。`[F32; N * 2]`（const パラメータの演算）は E0417。`[F32; K * 2]` と、式で計算した `const` を長さに使うのは、この版では未対応（E0200）。
+- const パラメータは `const N: U32` だけ（他の型はこの版では未対応、E0200）。配列の長さは整数リテラルか定数の名前。`[F32; N * 2]`（const パラメータの演算）は E0417。`[F32; K * 2]` と、式で計算した `const`（`const M: U32 = K * 2` の `M`）を長さに使うのは、この版では未対応（E0200）。`M` を値として読むのは書ける。
 - 境界は `+` で並べる（`[T: Num + Default]`）。使えるのは演算子 trait（`Add` `Sub` `Mul` `Div` `Rem` `Neg` `PartialEq` `PartialOrd` など）、`Eq` `Ord` `Hash` `Show` `Default` `Ordinal`、`Copy`、数の trait: `AnyNum`（符号なしも含む全ての数。`T.ZERO`）、`Num`（負の数を持つ数）、`Float`（`F32` `F64`。`T.ONE` `T.PI`）、`Int`、`Unsigned`。`Iter` `IntoIter` `Drop` と利用者の trait を境界にするのは、この版では未対応（E0200）。
 - 型パラメータには暗黙に `Dup` が付き、Affine（`Buf` など）を渡すと E0416。Affine も受けるなら `[T: ?Dup]` と書き、値は `move` で扱う（複製できない）。
 - 総称の本体では整数リテラルは `T` にならず（E0401）、小数リテラルは `T: Float` のときだけ `T` になる。0 は `T.ZERO`、1 は `T.ONE`、既定値は `T.default()`。
@@ -217,6 +217,7 @@ pub fn demo(k: F32) -> F32 uses {Alloc} {
 
 ### 2.4 値と変数
 - `let` は不変、`var` は可変でローカルだけ（モジュールの変数・`static` は無く、`const NAME: T = 式`）。初期化式は省けない。代入は値の代入（`var b = a` の後で `b` を変えても `a` は変わらない）。参照とライフタイムは無い。
+- `const` の初期化式はコンパイル時に一度だけ評価し、結果を読み取り専用の静的領域に置く（C では `static const`。flow の状態には入らない）。効果行が空か `Alloc` だけの関数を呼べるので、表は関数で作って `const SINE: [F32; 1024] = make_sine()` と書く（例は 7.3）。初期化式に直に書いた `array.from_fn(…)` とブロックの `let` は、この版では未対応（`onsa test`・`onsa build` で E0200）なので、関数の本体に移す。
 - シャドーイングは無い（E0304）。`let x = x + 1`、内側のスコープの同名、引数・モジュールの項目・`use` した名前・prelude と同名のローカルも誤り。兄弟のスコープでは同名を使える。
 - 読まない束縛は E0309 で `_` にする（`let _ = e`、`let (a, _) = t`）。途中の文に `()` でない値を置くと E0418（`let _ = f(x)`）。
 - 分解は `let (a, b) = t`、`let Point { x: a, y: _ } = p`。タプルへの代入 `(a, b) = (b, a)` は無い（E0415）。
@@ -431,6 +432,7 @@ pub flow resonator(
 
 - 順序は `定数 < init < block < event < sample`（定数は `const` とリテラル）。遅い値は速い式でそのまま読める（`x * gain`）。速い値を遅い所（`block` の入力など）へ渡すと E0815。
 - 式のクロックは被演算子の最大。`init`・`block` だけで決まる部分式はコンパイラがその段へ巻き上げるので、係数の計算を手でループの外に出さなくてよい。`e at k` は昇格の印（値も状態も変えない）。`at` は値の式の後ろに書き、束縛の側（`let y at sample = …`）には書かない（E0020）。
+- 巻き上げは一つの本体の中だけで、利用者の flow の入力のクロックは宣言で決まる。`at sample` の入力に `block` の値を渡しても、その flow の中では毎サンプルの式になる。係数の重い計算（`exp`・`cos`）を `block` で済ませたいなら、計算を `rt fn` にして呼ぶ側の本体で呼び、状態を持つ flow には係数を渡す（`let (a, b, c) = coef(f, bw, sample_rate())` の後 `biquad~(x, a, b, c)`。`f`・`bw` が `block` なら `coef` は `block` の段で 1 回）。
 - 呼べる fn: `rt fn` は点ごとに呼べる。`rt` でない fn は引数が全て `init` 以下のときだけ（E0815）。効果を持つ fn（`Alloc` も）は呼べない（E0805）。
 - `sample_rate()` はインスタンスのサンプルレート（`F32`、`init`）、`sample_tick()` は `reset` からの刻み数（`U32`）。テンポなどホストの情報は `block` の入力で受ける。
 
@@ -483,6 +485,7 @@ pub flow resonator(
 
 - flow は `test` の中で `~` で呼べない（E0821）。生成された `render`（全体を 1 回の `process` として処理し、`block` の入力は一定）か、`init` と `process` の繰り返しで動かす。
 - 補助は `std.dsp.test` の `impulse(n)`、`energy(xs, from, to) -> F64`、`magnitude_at(xs, freq, sample_rate)`、`assert_near(a: F64, b: F64, tol: F64)`。`event` の入出力を持つ flow の `render` / `process` は（この版では未対応、E0200）で、`sample` の入出力の flow で包んで試す。
+- `sample` の入力に一定の値を渡すだけなら、`Buf` を作って埋めずに、定数を入れた包みの flow を `render` する（`flow res_fixed(x: F32 at sample) -> F32 at sample { res~(x, 500.0, 100.0) }`）。
 - 次の例の `demo` は、本体の書き方（遅延・帰還・分岐・修飾子・複製）の一覧を兼ねる。
 
 ```onsa
@@ -630,6 +633,7 @@ pub rt fn amp(x: F32, db: F32) -> F32 {
 
 - `test "名前" { … }` をモジュールのトップレベルに、テストする項目と同じファイルに書く（`priv` の項目も呼べる）。`pub`・属性・doc コメントは付けない。ルート直下の `tests/` のファイルは E0200。名前は空でない文字列リテラル（補間・改行・タブ・制御文字なし）で、同じモジュールで重複すると E0306。
 - `assert 式` は文で、式は `Bool`。偽ならテストが失敗する。`assert!(e)` と文面付きの `assert e, "m"` は E0020。`panic("リテラル")` や添字の範囲外なども失敗になる。
+- この版のテストには値を表示する手段が無い（`Stdout`・`Log` に操作が無く、文字列の補間も E0200）。比較の `assert` は、失敗すると両辺の値を出す（下の出力の例）。
 - 本体ではテストランナーが `Alloc`（`Buf`・`Str` を作れる）と `Random`（この版では操作が無い）を与える。`handle … with` は E0200 なので、効果を偽物に替えるテストは書けない。
 - `std.dsp.test`: `impulse(n) -> Buf[F32]`、`energy(xs, from, to) -> F64`（`[from, to)` の二乗和）、`magnitude_at(xs, freq, sample_rate) -> F32`、`assert_near(a: F64, b: F64, tol: F64)`（浮動小数の近さはこれで確かめる）。flow は生成される `<flow>.render(…)` で一括処理し、`o.out: Buf[F32]` を調べる（引数の形は `onsa interface` で見る）。
 - `std.test.check`（性質の検査）は関数値を受けるので、この版の `onsa test` では E0200。使わない。インタプリタの呼び出しの深さの上限は 128。
@@ -754,7 +758,7 @@ std の `pub` の項目、組込み型のメンバ、この版（0.1.0）のコ�
 - 変換: `as` は情報を失わない広げる変換だけ（`U8 as U32`、`U32 as F64`、`F32 as F64`）。他は関数で、`U32 → F32` は `F32.round_from(n)`（`as` は E0411）、`F64 → F32` も `F32.round_from(x)`。`as` で書ける組に関数を使うと E0413。
 - 型パラメータでも型の名前から呼ぶ: `T.ZERO`、`T.default()`、`T.round_from(k)`、`T.narrow_from(n)`。
 - `[T; N]`: `len() -> U32`、`get(i) -> Option[T]`、`fill!(v)`。`Span[T]` のメソッドも持つ。
-- `Span[T]`（引数専用で `let` に置けない。`[T; N]` と `Buf[T]` を渡せる）: `len()`、`get(i)`、`slice(from, to) -> Span[T]`、`fill!(v)`、`copy_from!(other)`、`add_from!(other)`（`T: AnyNum`）。
+- `Span[T]`（`[T; N]` と `Buf[T]` を渡せる。`let`・`for`・`match` の腕に束縛できるのは、元が引数・`for` の束縛・`match` の腕の束縛（とそこから作った束縛）のときだけで、`let o = lp.render(…)` のようなローカルの値から作った `o.out.slice(a, b)` を `let` に置くと E0710。引数に直に渡すか、`Span` を受ける関数に分ける）: `len()`、`get(i)`、`slice(from, to) -> Span[T]`、`fill!(v)`、`copy_from!(other)`、`add_from!(other)`（`T: AnyNum`）。
 - `Buf[T]`: `Buf.zeroed(n) -> Buf[T] uses {Alloc}`、添字、`Span[T]` のメソッド。
 - `Str`: `len()` だけ（`is_empty` は無く `s.len() == 0`。`as_bytes`・`Str.from_utf8` は E0200）。
 
@@ -774,6 +778,9 @@ pub fn hann() -> [F32; N] {
   })
 }
 
+// 表は関数で作り、const でコンパイル時に一度だけ計算する
+const HANN: [F32; N] = hann()
+
 pub rt fn gain_label(db: F32) -> FixedStr[16] {
   var t: FixedStr[16] = "g="
   t.put_float!(db_to_amp(db), 3)
@@ -782,6 +789,7 @@ pub rt fn gain_label(db: F32) -> FixedStr[16] {
 
 test "std tour" {
   assert_near(sum(hann()) as F64, 4.0, 1.0e-5)
+  assert_near(sum(HANN) as F64, 4.0, 1.0e-5)
   assert gain_label(0.0) == "g=1.000"
   let b = impulse(16)
   assert_near(energy(b, 0, b.len()), 1.0, 0.0)
@@ -798,7 +806,7 @@ test "std tour" {
 - trait: `trait` の定義、`impl Trait for Type`（`impl Default for T` だけは書ける）、利用者の trait・`Iter`・`IntoIter`・`Drop` を境界に、`Show` の derive（`struct P: Show`）。
 - 効果: `effect`・`handler` の宣言、`handle … with`、`Alloc` 以外を `uses` に（`Stdout`、`Block`、`Random` も）、効果行の変数。
 - FFI など: `extern` ブロック、`unsafe`、`Ptr`、`pub use`、std の外の `target fn`。`U32` 以外の const generics（`[const K: I32]`）。
-- 配列の長さに式（`[F32; N * 2]`）や式で計算した `const`（`const M: U32 = N * 2`）→ リテラルか、値がリテラルの `const` にする。
+- 配列の長さに式（`[F32; N * 2]`）や式で計算した `const`（`const M: U32 = N * 2` の `M`）を書く形 → リテラルか、値がリテラルの `const` にする。
 - 配列・`Span`・`Buf`・`Array` 以外の反復（`Map`・`Set`・`Str`）。Shared の値を持つ型の `const`。`let` の `@mem`。予約語 `clock`・`ser`・`static`。パッケージのルートの `tests/` ディレクトリ。
 - flow: クロックの式の中で rt でない関数を呼ぶ（その呼び出しを自分の `let` に束縛すれば `init` で計算される）、派生クロックの N・`par` の範囲・遅延長・`vdelay~` の最大を式で書く（整数リテラルか値がリテラルの `const` に）、`@param` のキーの値がリテラルでない、遅いクロックで計算した Copy でない値を速いクロックで読む（読む名前に `at` を付ける）、境界に `(sample / N)`・`(sample * N)`・`event` のポートを持つ flow の `process`・export（`sample` の flow の中で `.down~(N)`・`.up~(N)` で使う）。
 
@@ -806,7 +814,7 @@ test "std tour" {
 - Shared 型 `Str`・`Bytes`・`Array`・`Map`・`Set`（文字列の補間 `"{x}"` も `Str`）。文字列は `FixedStr[N]` で組み立てる。
 - 値になる `match` は、一つの enum の列挙子で分けるだけの形に限る（リテラル・ガード・タプル・struct・入れ子・`|` のパターンは不可）→ 文の `match` で各腕から `var` に代入するか、関数に分ける。束縛を持つ `|` パターン → 腕を分ける。
 - 無名関数は `array.from_fn` の引数だけ（その中の `?`・`return` も不可）。関数値（`r.map_err(widen)`、`check(…, p)` のように関数を名前で渡す）、関数値を通した呼び出し、列挙子を関数値に使うこと。
-- 値からフィールドを取り出して残りを捨てる形（`move p.a`）。局所の束縛を持つ `const` の初期化式。
+- 値からフィールドを取り出して残りを捨てる形（`move p.a`）。`const` の初期化式に直に書いた `array.from_fn(…)` とブロックの `let` → 関数に包んで `const T: [F32; 8] = make()` と呼ぶ。
 - インタプリタに無い std の関数（走らせるテストから届くときだけ）: `std.test.check`・`gen.*`、`Str.len()`、`Bytes.default()`。
 
 C バックエンド（`onsa build`）: `Buf`（`Buf.zeroed`）、`assert_near`、export の引数・返り値はスカラとスカラの `Span` だけ（集成体を返せない）、bulk 領域を持つ flow を他の型に入れる・コピーする。マニフェスト: `lang = "c"`、`kind = "staticlib"`／`"source"`、`fp = "strict"`、`main_frame = "stack"`、`provides` は `Alloc` だけ、std 以外の依存・`bind`・`memory.bulk`・予算は不可。
