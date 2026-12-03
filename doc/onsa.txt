@@ -1,0 +1,264 @@
+*onsa.txt*	Onsa の開発環境
+
+Onsa（音叉）は DSP 開発のための言語。このプラグインは、Vim の上で Onsa の
+コードを書き、検査し、修正候補を当て、テストし、実行し、音を鳴らし、AI の
+エージェントに指示を送るためのもの。
+
+==============================================================================
+目次						*onsa-contents*
+
+	1. 導入			|onsa-install|
+	2. コマンド		|onsa-commands|
+	3. fix の画面		|onsa-fix|
+	4. render		|onsa-render|
+	5. AI チャット		|onsa-chat|
+	6. 設定			|onsa-settings|
+	7. 割り当て		|onsa-mappings|
+	8. 強調グループ		|onsa-highlight|
+	9. この版の制約		|onsa-limits|
+
+==============================================================================
+1. 導入						*onsa-install*
+
+要るもの:
+- Vim 9.1 以上（+job +channel +terminal +timers +popupwin +textprop）
+- onsa コマンド（onsa 0.1.0 で確かめた）
+- :Onsa render には C のコンパイラ（cc）。音声ファイルの変換には macOS の
+  afconvert、再生には afplay（どちらも差し替えられる）
+- AI チャットには claude（Claude Code の CLI）などのエージェント
+
+runtimepath にこのリポジトリを足す（パッケージ管理の道具でもよい）。onsa が
+PATH に無ければ経路を設定する: >
+
+	let g:onsa_command = expand('~/projects/onsalang/target/release/onsa')
+<
+*.onsa のファイルは filetype=onsa になり、強調・字下げ・コメントの書式が
+効く。`use dsp.filters` の上で |gf| すると、そのモジュールのファイルを開く。
+
+==============================================================================
+2. コマンド					*onsa-commands* *:Onsa*
+
+コマンドは :Onsa {サブコマンド} [引数] の一つにまとめてある。<Tab> で補完できる。
+コマンドは、今のバッファ（.onsa か onsa.toml）から上へ onsa.toml を探して
+パッケージを決める。無ければ、そのファイル一つをパッケージとして扱う。
+onsa を呼ぶ前に、パッケージの変更済みのバッファを保存する
+（|g:onsa_autowrite|）。
+
+:Onsa init {名前}					*:Onsa-init*
+	作業ディレクトリの下に {名前} のプロジェクトを作る（onsa.toml、
+	main.onsa、.gitignore）。名前は英小文字で始まる snake_case。作った後に
+	main.onsa を開き、タブの作業ディレクトリを移す（|:tcd|）。
+	雛形は |g:onsa_init_template_dir| で差し替えられる。
+
+:Onsa check [--file]					*:Onsa-check*
+	onsa check でパッケージ（--file なら今のファイル）を検査し、診断を
+	quickfix に入れ、行にサインを付ける。
+
+:Onsa fix [--auto]					*:Onsa-fix*
+	診断と修正候補の一覧を開く（|onsa-fix|）。--auto を付けると、候補が
+	一つだけの診断を、収束するまで当て続ける。
+
+:Onsa run						*:Onsa-run*
+	main をインタプリタで実行する。onsa に実行のコマンドが無いので、
+	パッケージを一時ディレクトリに写し、main を呼ぶだけのテストを足して
+	onsa test で走らせる（元のパッケージには書き込まない）。結果は、正常に
+	終わったか、panic（と Err）の内容。先に検査し、診断があれば fix に入り、
+	直し終えると実行を続ける（|g:onsa_run_on_error|）。
+
+:Onsa render [...]					*:Onsa-render*
+	flow の出力を WAV にして鳴らす。|onsa-render|
+
+:Onsa fmt [--all]					*:Onsa-fmt*
+	onsa fmt で今のファイル（--all ならパッケージの全て）を正規形にし、
+	読み直す。読み直しは |u| で戻せる。構文の誤りがあれば書き換えずに
+	quickfix に入れる。
+
+:Onsa test [--file] [{フィルタ}]			*:Onsa-test*
+	onsa test を走らせ、結果を onsa://test のバッファに出し、失敗を quickfix
+	に入れる。{フィルタ} はテストの完全な名前（`main "add"`）に含まれる文字。
+
+:Onsa chat [open|send|add|diag|close|restart]		*:Onsa-chat*
+	AI チャット。|onsa-chat|
+
+:Onsa build
+	この版では未実装（検査は :Onsa check、実行は :Onsa run）。
+
+==============================================================================
+3. fix の画面					*onsa-fix*
+
+:Onsa fix は onsa://fix の画面を下に開き、診断と修正候補を並べる。
+
+	<CR>	候補の行ならその候補を当てる。診断の行なら、その位置へ移る
+	1-9	カーソルのある診断の、その番号の候補を当てる
+	a	自動修正（候補が一つだけの診断を、収束するまで当てる）
+	u	直前に当てた候補を取り消す（続けて押すと順に戻る）
+	r	検査し直す
+	p	候補を当てた後の差分をポップアップで見る（当てない）
+	K	診断のコードの説明（onsa explain）
+	q	閉じる
+	<C-c>	自動修正を止める
+
+カーソルを動かすと、元のウィンドウで診断の範囲を強調する
+（|g:onsa_fix_preview|）。候補を当てると、触れたファイルを保存して検査し直す。
+検査の後にファイルが変わっていれば当てずに検査し直す。
+
+自動修正は一回に一つずつ当てて検査し直す。候補が一つだけの診断が無くなる
+（複数の候補から選ぶ診断が残る）、同じ修正を繰り返す、回数の上限
+（|g:onsa_fix_auto_max|）に達する、のどれかで止まる。
+
+==============================================================================
+4. render					*onsa-render*
+
+	:Onsa render [--in {入力}] [--ab] [--tail {秒}] [--seconds {秒}] [{式}]
+	:Onsa render play [dry]
+	:Onsa render stop
+
+{式} は F32 の sample の信号になる式で、今のモジュールの flow・fn・const と
+リテラルを使える。一時コピーにこの式を本体にした flow を足して C にビルドし、
+<ルート>/target/onsa-vim/render.wav（入力があれば原音の render_dry.wav も）に
+書いて鳴らす。利用者のソースと onsa.toml は変えない。
+
+	:Onsa render lp~(tone~(220.0, 0.5), 0.5)
+	:Onsa render --in noise --ab lp~(input, 0.5 + (0.49 * sweep))
+	:Onsa render --in voice.m4a --ab --tail 2 echo~(input)
+
+式の中の名前:
+	input	入力の信号（--in が要る）
+	sweep	0 から 1 へ時間で変わる block の値（つまみを動かす）
+
+--in の値:
+	noise		白色雑音（毎回同じ）
+	impulse		最初の 1 サンプルだけ 1.0（応答を聞く）
+	chirp		20 Hz から 20 kHz への掃引
+	sine:{Hz}	正弦波
+	{ファイル}	音声ファイル（|g:onsa_render_converter| で変換する）
+ステレオの入力は、左右を別々の状態で同じ式に通す。
+
+--ab	原音 → 処理後の順に鳴らす
+--tail	入力の後ろに足す無音（余韻。|g:onsa_render_tail|）
+--seconds	入力が無いときとテスト信号の長さ（|g:onsa_render_seconds|）
+
+式を省くと、カーソルのある flow から作る（入力が無ければ `名前~()`、
+--in があって sample の入力が一つなら `名前~(input)`）。作れなければ聞く。
+
+==============================================================================
+5. AI チャット					*onsa-chat*
+
+:Onsa chat で、右に AI のエージェント（既定は claude）の端末と、指示を書く
+入力欄（onsa-chat://prompt）を開く。入力欄に書いて <C-c><C-c>（または
+:Onsa chat send）で送る。
+
+	:'<,'>Onsa chat add	選んだ行をコードブロックとして入力欄に足す
+	:Onsa chat add		今のファイルを指す文字（claude は @経路）を足す
+	:Onsa chat diag		最後の検査の診断を足す
+	:Onsa chat close	閉じる（エージェントは動いたまま）
+	:Onsa chat restart	エージェントを起動し直す
+
+claude には、このプラグインが持つ Onsa の要約版（primer/onsa-primer.md）を
+--append-system-prompt で渡す。|g:onsa_primer_file| |g:onsa_primer_command|
+エージェントが書き換えたファイルは、保存していないバッファを除いて読み直す。
+
+他のエージェントを使うときは |g:onsa_chat_agents| に足す: >
+
+	let g:onsa_chat_agents = {
+	      \ 'codex': {'cmd': ['codex'], 'paste': 'bracketed'},
+	      \ }
+	let g:onsa_chat_agent = 'codex'
+<
+==============================================================================
+6. 設定						*onsa-settings*
+
+*g:onsa_command*		onsa のコマンド（文字列かリスト）。既定は PATH の onsa
+*g:onsa_autowrite*		onsa を呼ぶ前に保存する（既定 1）
+*g:onsa_open_quickfix*		診断があれば quickfix を開く（既定 1）
+*g:onsa_signs*			サインと範囲の強調（既定 1）
+*g:onsa_std_dir*		std のソースの場所（|gf| で use std.… を開く）
+*g:onsa_spec_dir*		言語仕様の場所（claude に --add-dir で渡す）
+*g:onsa_highlight_types_by_case*	字面で型と定数を強調する（既定 1）
+*g:onsa_highlight_operators*	演算子を強調する（既定 1）
+*g:onsa_fold*			ブロックの折り畳み（既定 0）
+*g:onsa_fix_preview*		fix の画面で範囲を強調する（既定 1）
+*g:onsa_fix_auto_max*		自動修正の上限（既定 50）
+*g:onsa_fix_height*		fix の画面の高さ（既定 15）
+*g:onsa_run_on_error*		run・render の前の検査で診断があったとき:
+				'fix'（既定）、'auto'、'quickfix'
+*g:onsa_fmt_on_save*		保存のときに fmt をかける（既定 0）
+*g:onsa_init_template_dir*	init の雛形のディレクトリ（{{name}} を置き換える）
+*g:onsa_render_seconds*		render の長さ（既定 2.0）
+*g:onsa_render_tail*		入力の後ろの無音（既定 0.5）
+*g:onsa_render_max_seconds*	入力のファイルの長さの上限（既定 60）
+*g:onsa_render_rate*		サンプルレート（既定 48000）
+*g:onsa_render_play*		作った後に鳴らす（既定 1）
+*g:onsa_render_ab*		原音 → 処理後の順に鳴らす（既定 0）
+*g:onsa_render_player*		再生のコマンド（既定 ['afplay']）
+*g:onsa_render_converter*	入力のファイルの変換のコマンド。{rate} {in} {out}
+				を置き換える（既定は afconvert）
+*g:onsa_cc*			C のコンパイラ（既定 ['cc']）
+*g:onsa_primer_file*		エージェントに渡す要約版
+*g:onsa_primer_command*		要約版を出すコマンド（onsa primer の実装後に）
+*g:onsa_chat_agent*		使うエージェント（既定 'claude'）
+*g:onsa_chat_agents*		エージェントの定義。項目は cmd、primer_args、
+				spec_dir_args、paste（'bracketed' か 'line'）、
+				file_ref（{path} を置き換える）
+*g:onsa_chat_layout*		'right'（既定）、'bottom'、'tab'
+*g:onsa_chat_width*		チャットの幅（既定 80）
+*g:onsa_chat_prompt_height*	入力欄の高さ（既定 10）
+*g:onsa_chat_start_delay*	起動から最初の送信までの待ち（ミリ秒、既定 1500）
+*g:onsa_chat_submit_delay*	貼り付けから <CR> までの待ち（ミリ秒、既定 100）
+*g:onsa_chat_clear_after_send*	送った後に入力欄を空にする（既定 1）
+*g:onsa_chat_checktime_interval*	ファイルの変更を調べる間隔（ミリ秒、既定 1000）
+*g:onsa_chat_check_on_change*	読み直した後に検査する（既定 0）
+
+statusline に、動いている onsa の処理を出せる: >
+
+	set statusline+=%{onsa#Status()}
+<
+==============================================================================
+7. 割り当て					*onsa-mappings*
+
+既定のグローバルな割り当ては無い。次の <Plug> を使う: >
+
+	nmap <Leader>oc <Plug>(onsa-check)
+	nmap <Leader>of <Plug>(onsa-fix)
+	nmap <Leader>oa <Plug>(onsa-fix-auto)
+	nmap <Leader>or <Plug>(onsa-run)
+	nmap <Leader>op <Plug>(onsa-render)
+	nmap <Leader>os <Plug>(onsa-render-stop)
+	nmap <Leader>ot <Plug>(onsa-test)
+	nmap <Leader>o= <Plug>(onsa-fmt)
+	nmap <Leader>oo <Plug>(onsa-chat)
+	xmap <Leader>oo <Plug>(onsa-chat-add)
+<
+==============================================================================
+8. 強調グループ					*onsa-highlight*
+
+syntax/onsa.vim の onsa* のグループは標準のグループにつないである
+（hi def link）。カラースキームの後で上書きできる: >
+
+	hi link onsaTilde WarningMsg
+<
+診断のサインは OnsaErrorSign、範囲は OnsaErrorRange、fix の画面のプレビュー
+は OnsaFixPreview。
+
+強調しないグループ: onsaMember（`.` の後ろの名前。s.clock の clock などを
+キーワードにしない）、onsaClockParen（at (sample / 4) の sample をクロックに
+する）、onsaFoldBraces（|g:onsa_fold| のときの折り畳み）。
+
+字下げは onsa fmt の正規形に合わせてある。速さのため、対応する開き括弧は 0 桁目
+の項目（fn、impl、@… など）か 0 桁目の } までしか探さないので、上の行が正しく
+字下げされている前提になる（gg=G と入力の途中では成り立つ）。正確な整形は
+:Onsa fmt で行う。
+
+==============================================================================
+9. この版の制約					*onsa-limits*
+
+onsa 0.1.0 による制約:
+- 実行ファイルを作れない（kind = "exe" が未対応）。:Onsa build は無い。
+- 効果行に書けるのは Alloc だけで、Stdout などの操作も無いので、プログラムは
+  文字を出力できない。:Onsa run で分かるのは、正常に終わったかと panic の内容。
+- check が通っても、test と build で E0200 になる書き方がある（Str の値、
+  関数値、値になる複雑な match など）。:Onsa run と :Onsa render は、パッケージ
+  のどこかにそれがあると失敗する。
+- onsa lsp が無いので、補完・定義へのジャンプ・ホバーは無い。
+
+ vim:tw=78:ts=8:noet:ft=help:norl:
