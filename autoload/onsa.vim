@@ -65,7 +65,7 @@ export def Complete(lead: string, cmdline: string, pos: number): list<string>
     elseif sub == 'test'
       return Filter(['--file'] + test.TestNames(), lead)
     elseif sub == 'chat'
-      return len(words) == 2 ? Filter(['open', 'send', 'add', 'diag', 'log', 'close', 'restart'], lead) : []
+      return len(words) == 2 ? Filter(['open', 'send', 'add', 'diag', 'history', 'log', 'close', 'restart'], lead) : []
     elseif sub == 'render'
       return render.Complete(words, lead)
     endif

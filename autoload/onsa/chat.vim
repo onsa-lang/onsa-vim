@@ -5,6 +5,7 @@ import autoload 'onsa/util.vim'
 import autoload 'onsa/job.vim'
 import autoload 'onsa/diag.vim'
 import autoload 'onsa/check.vim'
+import autoload 'onsa/chatlog.vim'
 
 const prompt_name = 'onsa-chat://prompt'
 
@@ -21,10 +22,13 @@ const default_agents = {
     spec_dir_args: ['--add-dir', '{dir}'],
     paste: 'bracketed',
     file_ref: '@{path}',
+    # セッションの ID を決めて起動し、その記録を履歴のバッファに出す（§8.8）
+    session_args: ['--session-id', '{id}'],
+    history: true,
   },
 }
 
-# :Onsa chat [open|send|add|diag|log|close|restart]
+# :Onsa chat [open|send|add|diag|history|log|close|restart]
 export def Command(args: string, line1: number, line2: number, range: number)
   const sub = trim(args)
   if sub == '' || sub == 'open'
@@ -35,6 +39,8 @@ export def Command(args: string, line1: number, line2: number, range: number)
     Add(line1, line2, range)
   elseif sub == 'diag'
     AddDiag()
+  elseif sub == 'history'
+    ShowHistory()
   elseif sub == 'log'
     Log()
   elseif sub == 'close'
@@ -42,7 +48,7 @@ export def Command(args: string, line1: number, line2: number, range: number)
   elseif sub == 'restart'
     Restart()
   else
-    throw 'onsa: 使い方: :Onsa chat [open|send|add|diag|log|close|restart]'
+    throw 'onsa: 使い方: :Onsa chat [open|send|add|diag|history|log|close|restart]'
   endif
 enddef
 
@@ -55,7 +61,7 @@ def Agent(): dict<any>
   if !has_key(agents, name)
     throw $'onsa: エージェント {name} の定義がありません（g:onsa_chat_agents）'
   endif
-  return extend({name: name, paste: 'bracketed', file_ref: '`{path}`', primer_args: [], spec_dir_args: []}, agents[name])
+  return extend({name: name, paste: 'bracketed', file_ref: '`{path}`', primer_args: [], spec_dir_args: [], session_args: [], history: false}, agents[name])
 enddef
 
 # 要約版の本文（§9.3、§9.4）
@@ -76,13 +82,17 @@ export def PrimerText(): string
   return join(readfile(file), "\n")
 enddef
 
-export def AgentCommand(): list<string>
+# id: セッションの ID（'' なら session_args を付けない）
+export def AgentCommand(id: string = ''): list<string>
   const agent = Agent()
   var cmd: list<string> = copy(agent.cmd)
   if empty(cmd) || !executable(expand(cmd[0]))
     throw $'onsa: エージェントのコマンドが見つかりません: {get(cmd, 0, "")}'
   endif
   cmd[0] = expand(cmd[0])
+  if id != ''
+    cmd += agent.session_args->mapnew((_, a) => substitute(a, '{id}', id, 'g'))
+  endif
   if !empty(agent.primer_args)
     const text = PrimerText()
     if text != ''
@@ -129,8 +139,14 @@ export def Open()
 enddef
 
 def StartTerm(pkgroot: string)
-  const cmd = AgentCommand()
+  const agent = Agent()
+  const id = agent.history && !empty(agent.session_args) ? NewSessionId() : ''
+  const cmd = AgentCommand(id)
   root = pkgroot
+  if id != ''
+    chatlog.Start(id)
+    chatlog.SetRoot(root)
+  endif
   PlaceWindows()
   var env: dict<string> = {}
   const dir = util.OnsaDir()
@@ -140,9 +156,10 @@ def StartTerm(pkgroot: string)
   # term_kill: :Onsa chat close はエージェントを動かしたまま閉じるので、Vim を終えるときに止める
   # （無いと、:qa が E947 で断られる）。
   # term_finish は既定のまま: 'open' だと、終了時に止めたエージェントの端末が開き、:q で終われない。
+  # exit_cb でタイマーを止めない: 起動し直したとき、古い端末の終了が新しい端末のタイマーを止めてしまう。
+  # タイマーは、端末が動いていなければ Poll() で自分で止まる。
   term_buf = term_start(cmd, {curwin: true, cwd: root, env: env,
-    term_name: 'onsa-chat://agent', norestore: true, term_kill: 'term',
-    exit_cb: (_, _) => StopTimer()})
+    term_name: 'onsa-chat://agent', norestore: true, term_kill: 'term'})
   if term_buf <= 0
     throw 'onsa: エージェントの端末を開けません'
   endif
@@ -163,22 +180,58 @@ def PlaceWindows()
   endif
 enddef
 
-# 端末用のウィンドウを開き、そこに移る
+# 端末用のウィンドウを開き、そこに移る。
+# 幅（下に置くときは高さ）を固定する: 他のところでウィンドウを分けたとき 'equalalways' で
+# 端末の大きさが揃え直されると、エージェントが描き直して表示が乱れるため。入力欄は、この
+# ウィンドウを分けて作るので同じ設定を受け継ぐ。
 def ShowTermWindow()
   const layout = util.Get('onsa_chat_layout', 'right')
   if layout == 'bottom'
     execute 'botright new'
+    setlocal winfixheight
   elseif layout == 'tab'
     execute 'tabnew'
   else
     botright vertical new
     execute $'vertical resize {util.Get("onsa_chat_width", 80)}'
+    setlocal winfixwidth
   endif
 enddef
 
 def ShowTerm()
   PlaceWindows()
   execute $'buffer {term_buf}'
+enddef
+
+# 版 4 の UUID（claude の --session-id に渡す）
+def NewSessionId(): string
+  const seed = srand()
+  const R = (n: number) => rand(seed) % n
+  return printf('%08x-%04x-4%03x-%04x-%08x%04x',
+    rand(seed), R(0x10000), R(0x1000), 0x8000 + R(0x4000), rand(seed), R(0x10000))
+enddef
+
+# 履歴（§8.8）を開いて、そこに移る。端末の大きさは変えない（描き直しで表示が乱れるため）:
+# チャットの外のウィンドウを横に分けて開く。無ければ新しいタブに開く。
+def ShowHistory()
+  if !Agent().history
+    throw $'onsa: エージェント {Agent().name} の履歴は出せません（対応は claude だけ）'
+  endif
+  const b = chatlog.Buf()
+  const wins = win_findbuf(b)
+  if !empty(wins)
+    win_gotoid(wins[0])
+    return
+  endif
+  const chat_bufs = [PromptBuf(), term_buf, b]
+  const others = range(1, winnr('$'))->filter((_, n) => index(chat_bufs, winbufnr(n)) < 0)
+  if empty(others)
+    execute $'tab sbuffer {b}'
+  else
+    win_gotoid(win_getid(others[-1]))
+    execute $'belowright sbuffer {b}'
+  endif
+  normal! G
 enddef
 
 def ShowPrompt()
@@ -222,7 +275,7 @@ def QuitIfEmpty()
 enddef
 
 export def Close()
-  for b in [PromptBuf(), term_buf]
+  for b in [PromptBuf(), term_buf, util.FindPluginBuffer('onsa-chat://history')]
     if b > 0
       for w in win_findbuf(b)
         util.CloseWindow(w)
@@ -387,6 +440,7 @@ def StopTimer()
 enddef
 
 def Poll()
+  chatlog.Poll()
   if !TermRunning()
     StopTimer()
     return

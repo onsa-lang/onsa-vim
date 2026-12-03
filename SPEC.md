@@ -134,7 +134,8 @@ onsa-vim/
 │   ├── edit.vim          … 修正候補の編集の適用と取り消し
 │   ├── check.vim  fix.vim  run.vim  fmt.vim  test.vim  init.vim
 │   ├── render.vim        … flow の出力を WAV にする（§7.8）
-│   └── chat.vim          … AI チャット（§8）
+│   ├── chat.vim          … AI チャット（§8）
+│   └── chatlog.vim       … AI チャットの会話の履歴（§8.8）
 ├── templates/render_host.c … render の C のホストのひな形（§7.8）
 ├── primer/onsa-primer.md … AI に渡す Onsa の要約版（§9）
 ├── doc/onsa.txt          … :help onsa（日本語）
@@ -156,7 +157,7 @@ onsa-vim/
 | `render` | `:Onsa render [--in {入力}] [--ab] [--tail {秒}] [--seconds {秒}] [{式}]`、`:Onsa render play [dry]`、`:Onsa render stop` | 操作名と `--` の付く引数、`--in` の後はファイル名と `noise` `impulse` `chirp` `sine:`、今のモジュールの flow の名前 | §7.8 |
 | `fmt` | `:Onsa fmt [--all]` | `--all` | §7.5 |
 | `test` | `:Onsa test [--file] [{フィルタ}]` | `--file`、パッケージのテスト名 | §7.6 |
-| `chat` | `:Onsa chat [open\|send\|add\|diag\|log\|close\|restart]` | 操作名 | §8 |
+| `chat` | `:Onsa chat [open\|send\|add\|diag\|history\|log\|close\|restart]` | 操作名 | §8 |
 
 - `:Onsa build` は補完に出さない。実行すると `:Onsa build はこの版では未実装です（検査は :Onsa check、実行は :Onsa run）` を出して何もしない。
 - 知らないサブコマンドと、足りない引数・余分な引数は、使い方をエラーメッセージで示して何もしない。
@@ -763,6 +764,7 @@ Onsa の中の `render`（flow ごとに生成される関数。§4 の要約版
 | 選んだコードを入力欄に足す | `:'<,'>Onsa chat add`（ソースのバッファで） | — |
 | ファイルを指す文字を入力欄に足す | `:Onsa chat add`（範囲なし） | — |
 | 最後の検査の診断を入力欄に足す | `:Onsa chat diag` | — |
+| 会話の履歴を開く | `:Onsa chat history`（§8.8） | — |
 | 端末の履歴をさかのぼる | `:Onsa chat log`（端末のウィンドウに移り、Terminal-Normal モードに入る。`i` か `a` で戻る） | — |
 | 閉じる | `:Onsa chat close` | `q`（ノーマル、入力欄が空のときだけ） |
 | エージェントを起動し直す | `:Onsa chat restart` | — |
@@ -800,6 +802,8 @@ let g:onsa_chat_agents = {
       \   'primer_args': ['--append-system-prompt', '{primer}'],
       \   'paste': 'bracketed',
       \   'file_ref': '@{path}',
+      \   'session_args': ['--session-id', '{id}'],
+      \   'history': v:true,
       \ },
       \ }
 ```
@@ -808,6 +812,8 @@ let g:onsa_chat_agents = {
 - `primer_args`: Onsa の要約版を渡す引数。`{primer}` を要約版の本文に置き換えて `cmd` の後ろに足す（§9.3）。無ければ渡さない。
 - `paste`: `'bracketed'`（既定）か `'line'`。
 - `file_ref`: ファイルを指す文字の形。`{path}` をルートからの経路に置き換える。
+- `session_args`: セッションの ID を決めて起動する引数。`{id}` をプラグインが作った UUID に置き換えて足す。
+- `history`: 会話の記録を履歴のバッファに出すか（§8.8）。読めるのは claude の記録の形だけなので、真にできるのは `claude` だけ。
 - `g:onsa_spec_dir` が設定されていれば、`claude` には `--add-dir <g:onsa_spec_dir>` も足す（要約版に無い細部を、エージェントが言語仕様の本文で引けるようにする）。
 - 利用者は `g:onsa_chat_agents` に項目を足して、他のエージェントを使える。動作を確かめるのは `claude` だけとする。
 
@@ -819,6 +825,17 @@ let g:onsa_chat_agents = {
   - 未変更のバッファは確認なしで読み直す（そのバッファだけ `autoread` を有効にして `:checktime` する）。
   - 変更中のバッファは Vim の通常の確認（W12）に任せる。
 - `g:onsa_chat_check_on_change`（既定 0）が 1 なら、読み直した後に `:Onsa check` を走らせる。
+
+### 8.8 会話の履歴
+
+端末の表示はエージェントが描き直すため、過去の出力が消えたり重なったりして、さかのぼりにくい。そこで、端末の表示はそのまま残し、会話の記録を別のバッファ `onsa-chat://history` に読みやすい形で書き足していく。
+
+- **記録の取り方**: claude はセッションの記録を `~/.claude/projects/<作業ディレクトリを変換した名前>/<セッションID>.jsonl` に一行一つの JSON で書く（`$CLAUDE_CONFIG_DIR` があればその下）。起動のときに `--session-id <UUID>` で ID を決めておき、ファイルは `projects/*/<UUID>.jsonl` で探す（ディレクトリ名の変換の規則に頼らない）。見つかったら `tail -n +1 -F` のジョブで、書き足された行をその都度読む。
+- **出すもの**: 人の指示（`type: "user"` で本文が文字列か text のもの）と、エージェントの本文（text）とツールの呼び出し（`> Edit: src/main.onsa` のような一行の要約。パッケージの下の経路は相対で）。思考、ツールの結果、補助のエージェント（`isSidechain`）、内部の文（`<command-name>` など）、内部用の行（`{"type":` で始まる行。大きいものがあるので JSON として読まない）は出さない。
+- **形**: `filetype=markdown`、変更不可。話し手が変わるたびに `# あなた` / `# エージェント` の見出しを入れる（返答の中の `##` の見出しと区別するため一段上）。末尾を見ているウィンドウだけ、足した行についていく。
+- **開き方**: `:Onsa chat history`。チャットの外のウィンドウを横に分けて開く（端末の大きさを変えないため。無ければ新しいタブ）。端末と入力欄のウィンドウは `winfixwidth`（下に置くときは `winfixheight`）にして、他でウィンドウを分けても大きさが揃え直されないようにする。
+- `:Onsa chat restart` では区切りの行を入れ、新しいセッションの記録を続けて足す。`:Onsa chat close` で履歴のウィンドウも閉じる。
+- **制約**: 記録の形は claude の公開された仕様ではないため、変わったら読めなくなることがある。そのときも端末の表示には影響しない。
 
 ---
 

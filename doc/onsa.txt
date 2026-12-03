@@ -77,7 +77,7 @@ onsa を呼ぶ前に、パッケージの変更済みのバッファを保存す
 	onsa test を走らせ、結果を onsa://test のバッファに出し、失敗を quickfix
 	に入れる。{フィルタ} はテストの完全な名前（`main "add"`）に含まれる文字。
 
-:Onsa chat [open|send|add|diag|log|close|restart]		*:Onsa-chat*
+:Onsa chat [open|send|add|diag|history|log|close|restart]		*:Onsa-chat*
 	AI チャット。|onsa-chat|
 
 :Onsa build
@@ -152,6 +152,7 @@ onsa を呼ぶ前に、パッケージの変更済みのバッファを保存す
 	:'<,'>Onsa chat add	選んだ行をコードブロックとして入力欄に足す
 	:Onsa chat add		今のファイルを指す文字（claude は @経路）を足す
 	:Onsa chat diag		最後の検査の診断を足す
+	:Onsa chat history	会話の履歴を開く（下を参照）
 	:Onsa chat log		端末の履歴をさかのぼる（Terminal-Normal モード
 				に入る。移動・/ で検索・ヤンクができ、i か a
 				で端末に戻る）
@@ -161,6 +162,13 @@ onsa を呼ぶ前に、パッケージの変更済みのバッファを保存す
 claude には、このプラグインが持つ Onsa の要約版（primer/onsa-primer.md）を
 --append-system-prompt で渡す。|g:onsa_primer_file| |g:onsa_primer_command|
 エージェントが書き換えたファイルは、保存していないバッファを除いて読み直す。
+
+claude の端末は画面を描き直すため、過去の出力が消えることがある。そこで、
+claude が書く会話の記録を追いかけ、onsa-chat://history のバッファに足して
+いく。:Onsa chat history で開くと、普通のバッファと同じく移動・検索・ヤンク
+ができる。人の指示、claude の本文、ツールの呼び出しの一行の要約を出す（思考
+とツールの結果は出さない）。記録の形は claude の公開された仕様ではないため、
+claude の版によっては読めなくなることがある。
 
 claude の画面は罫線（╭─╮ など）で組まれている。罫線は幅の決まっていない文字
 なので、'ambiwidth' が "double" だと Vim の端末は 2 桁と数え、1 桁のつもりで
@@ -209,7 +217,9 @@ claude の画面は罫線（╭─╮ など）で組まれている。罫線は
 *g:onsa_chat_agent*		使うエージェント（既定 'claude'）
 *g:onsa_chat_agents*		エージェントの定義。項目は cmd、primer_args、
 				spec_dir_args、paste（'bracketed' か 'line'）、
-				file_ref（{path} を置き換える）
+				file_ref（{path} を置き換える）、session_args
+				（{id} を置き換える）、history（真なら会話の
+				履歴を出す。claude の記録の形だけ読める）
 *g:onsa_chat_layout*		'right'（既定）、'bottom'、'tab'
 *g:onsa_chat_width*		チャットの幅（既定 80）
 *g:onsa_chat_prompt_height*	入力欄の高さ（既定 10）

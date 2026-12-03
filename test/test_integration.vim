@@ -345,6 +345,61 @@ def g:Test_chat_close_then_quit_stops_the_agent()
   delete(dir, 'rf')
 enddef
 
+def g:Test_chat_history_follows_the_transcript()
+  # claude の代わりに、claude と同じ形の記録を書いてから cat になる sh を使う
+  const dir = tempname()
+  mkdir(dir, 'p')
+  const script = dir .. '/fake-agent.sh'
+  writefile([
+    'id=$2',
+    'd="$CLAUDE_CONFIG_DIR/projects/-fake"',
+    'mkdir -p "$d"',
+    'f="$d/$id.jsonl"',
+    'echo ''{"type":"mode","mode":"normal"}'' >> "$f"',
+    'echo ''{"parentUuid":null,"type":"user","uuid":"u1","message":{"role":"user","content":"こんにちは"}}'' >> "$f"',
+    'echo ''{"parentUuid":"u1","type":"assistant","uuid":"a1","message":{"role":"assistant","content":[{"type":"text","text":"はい。"}]}}'' >> "$f"',
+    'echo ''{"parentUuid":"a1","type":"assistant","uuid":"a2","message":{"role":"assistant","content":[{"type":"tool_use","name":"Edit","input":{"file_path":"''"$PWD"''/main.onsa"}}]}}'' >> "$f"',
+    'exec cat',
+  ], script)
+  const saved_config = $CLAUDE_CONFIG_DIR
+  $CLAUDE_CONFIG_DIR = dir .. '/config'
+  g:onsa_chat_agents = {fake: {cmd: ['sh', script], session_args: ['--session-id', '{id}'], history: true,
+    paste: 'line', primer_args: []}}
+  g:onsa_chat_agent = 'fake'
+  g:onsa_chat_checktime_interval = 50
+  # テストの画面は 80 桁なので、チャットを細くして編集用のウィンドウに余裕を持たせる
+  g:onsa_chat_width = 30
+  onsa#chatlog#Reset()
+  const root = Pkg({'main.onsa': good_main})
+  execute 'edit ' .. fnameescape(root .. '/main.onsa')
+  Onsa chat
+  const tb = bufnr('onsa-chat://agent')
+  const hb = onsa#chatlog#Buf()
+  const expected = ['# あなた', '', 'こんにちは', '', '# エージェント', '', 'はい。', '', '> Edit: main.onsa']
+  assert_true(g:WaitFor(() => getbufline(hb, 1, '$') == expected, 3000), string(getbufline(hb, 1, '$')))
+  # セッションの ID は UUID の形で、記録ファイルの名前になる
+  assert_match('^\x\{8}-\x\{4}-4\x\{3}-[89ab]\x\{3}-\x\{12}$', onsa#chatlog#Session())
+  # 履歴を開いても端末の大きさは変わらない（描き直しで表示が乱れないよう）
+  const size = term_getsize(tb)
+  const width = winwidth(win_findbuf(tb)[0])
+  Onsa chat history
+  assert_equal(hb, bufnr())
+  assert_equal(width, winwidth(win_findbuf(tb)[0]))
+  assert_equal(size, term_getsize(tb))
+  # 起動し直すと区切りを入れ、新しいセッションの記録を続けて足す
+  Onsa chat restart
+  assert_true(g:WaitFor(() => count(getbufline(hb, 1, '$'), 'こんにちは') == 2, 3000), string(getbufline(hb, 1, '$')))
+  assert_notequal(-1, index(getbufline(hb, 1, '$'), '---- エージェントを起動し直しました ----'))
+  Onsa chat close
+  assert_equal([], win_findbuf(hb))
+  execute $'silent! bwipeout! {bufnr("onsa-chat://agent")}'
+  onsa#chatlog#Reset()
+  $CLAUDE_CONFIG_DIR = saved_config
+  unlet g:onsa_chat_agents g:onsa_chat_agent g:onsa_chat_checktime_interval g:onsa_chat_width
+  delete(root, 'rf')
+  delete(dir, 'rf')
+enddef
+
 def g:Test_chat_agent_command_includes_the_primer()
   unlet! g:onsa_chat_agents g:onsa_chat_agent
   if !executable('claude')

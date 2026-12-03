@@ -272,3 +272,26 @@ def g:Test_complete_subcommands()
   assert_equal(['--auto'], onsa#Complete('', 'Onsa fix ', 9))
   assert_true(index(onsa#Complete('', 'Onsa render --in ', 17), 'noise') >= 0)
 enddef
+
+def g:Test_chat_history_render()
+  onsa#chatlog#Reset()
+  onsa#chatlog#SetRoot('/pkg')
+  const R = (rec) => onsa#chatlog#Render(rec)
+  const User = (content) => ({type: 'user', uuid: 'x', message: {role: 'user', content: content}})
+  const Asst = (blocks) => ({type: 'assistant', uuid: 'x', message: {role: 'assistant', content: blocks}})
+  assert_equal(['', '# あなた', '', 'voice の', 'flow を直して'], R(User("voice の\nflow を直して")))
+  # 思考は出さない。本文は見出しの下に、ツールの要約は詰めて続ける
+  assert_equal([], R(Asst([{type: 'thinking', thinking: '...'}])))
+  assert_equal(['', '# エージェント', '', 'はい。'], R(Asst([{type: 'text', text: "はい。\n"}])))
+  assert_equal(['', '> Edit: src/main.onsa'], R(Asst([{type: 'tool_use', name: 'Edit', input: {file_path: '/pkg/src/main.onsa'}}])))
+  assert_equal(['> Bash: テストを実行する'], R(Asst([{type: 'tool_use', name: 'Bash', input: {command: 'onsa test', description: 'テストを実行する'}}])))
+  assert_equal(['> TodoWrite'], R(Asst([{type: 'tool_use', name: 'TodoWrite', input: {todos: []}}])))
+  assert_equal(['', '直しました。'], R(Asst([{type: 'text', text: '直しました。'}])))
+  # ツールの結果、内部の文、補助のエージェントの記録は出さない
+  assert_equal([], R(User([{type: 'tool_result', content: 'ok'}])))
+  assert_equal([], R(User('<command-name>/clear</command-name>')))
+  assert_equal([], R(extend(User('hi'), {isSidechain: true})))
+  assert_equal([], R({type: 'attachment'}))
+  assert_equal(['', '# あなた', '', 'ありがとう'], R(User([{type: 'text', text: 'ありがとう'}])))
+  onsa#chatlog#Reset()
+enddef
