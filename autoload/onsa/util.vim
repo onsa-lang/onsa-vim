@@ -225,6 +225,26 @@ export def ExecuteIn(bufnr: number, cmd: string)
   endtry
 enddef
 
+# ウィンドウを閉じる（最後の一つなら閉じない）。win_execute(w, 'close') は使わない:
+# その中は execute() の中と同じ扱いで、閉じたときに走る BufEnter などの自動コマンドが
+# :redir を使うと E930 になる（neosnippet など）。
+export def CloseWindow(w: number)
+  if winnr('$') == 1 && tabpagenr('$') == 1
+    return
+  endif
+  const nr = win_id2win(w)
+  if nr > 0
+    execute $':{nr}close'
+    return
+  endif
+  # 他のタブのウィンドウ
+  const cur = win_getid()
+  if win_gotoid(w)
+    close
+    win_gotoid(cur)
+  endif
+enddef
+
 # 表示していないバッファも保存する
 export def WriteBuffer(bufnr: number)
   ExecuteIn(bufnr, 'silent update')

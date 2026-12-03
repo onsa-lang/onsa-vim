@@ -125,9 +125,7 @@ def CloseWindow()
     return
   endif
   for w in win_findbuf(b)
-    if winnr('$') > 1
-      win_execute(w, 'close')
-    endif
+    util.CloseWindow(w)
   endfor
 enddef
 

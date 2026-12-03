@@ -288,7 +288,22 @@ def g:Test_chat_sends_the_prompt_to_the_terminal()
   assert_true(g:WaitFor(() => tb > 0 && join(getbufline(tb, 1, '$')) =~ 'hello onsa', 3000))
   assert_equal([''], getbufline(pb, 1, '$'))
   assert_equal(['hello onsa'], onsa#chat#History())
+  # 入力欄は端末より先に作るので、端末は起動したときの大きさのまま
+  const tw = win_findbuf(tb)[0]
+  assert_equal(winheight(tw), term_getsize(tb)[0])
+  # 履歴をさかのぼる: 端末のウィンドウに移り、Terminal-Normal モードに入る
+  Onsa chat log
+  feedkeys('', 'x')
+  assert_equal(tb, bufnr())
+  assert_match('normal', term_getstatus(tb))
+  # 閉じたときの BufEnter で :redir を使う設定（neosnippet など）でも閉じられる（E930 にならない）
+  augroup onsa_test_redir
+    autocmd!
+    autocmd BufEnter * redir => g:onsa_test_redir_out | redir END
+  augroup END
   Onsa chat close
+  autocmd! onsa_test_redir
+  assert_equal([], win_findbuf(tb) + win_findbuf(pb))
   execute $'bwipeout! {tb}'
   unlet g:onsa_chat_agents g:onsa_chat_agent g:onsa_chat_start_delay g:onsa_chat_submit_delay
   delete(root, 'rf')

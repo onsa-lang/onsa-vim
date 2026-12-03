@@ -156,7 +156,7 @@ onsa-vim/
 | `render` | `:Onsa render [--in {入力}] [--ab] [--tail {秒}] [--seconds {秒}] [{式}]`、`:Onsa render play [dry]`、`:Onsa render stop` | 操作名と `--` の付く引数、`--in` の後はファイル名と `noise` `impulse` `chirp` `sine:`、今のモジュールの flow の名前 | §7.8 |
 | `fmt` | `:Onsa fmt [--all]` | `--all` | §7.5 |
 | `test` | `:Onsa test [--file] [{フィルタ}]` | `--file`、パッケージのテスト名 | §7.6 |
-| `chat` | `:Onsa chat [open\|send\|add\|diag\|close\|restart]` | 操作名 | §8 |
+| `chat` | `:Onsa chat [open\|send\|add\|diag\|log\|close\|restart]` | 操作名 | §8 |
 
 - `:Onsa build` は補完に出さない。実行すると `:Onsa build はこの版では未実装です（検査は :Onsa check、実行は :Onsa run）` を出して何もしない。
 - 知らないサブコマンドと、足りない引数・余分な引数は、使い方をエラーメッセージで示して何もしない。
@@ -751,6 +751,8 @@ Onsa の中の `render`（flow ごとに生成される関数。§4 の要約版
   エージェントが `onsa` を自分で実行できるよう、`g:onsa_command` が経路で指定されていれば、そのディレクトリを端末の環境の `PATH` の先頭に足す（`term_start()` の `env`）。開発機では `onsa` が PATH に無いため（§2.1）。
 - **入力欄**: バッファ名 `onsa-chat://prompt`、`buftype=nofile`、`bufhidden=hide`、`noswapfile`、`filetype=markdown`（`g:markdown_fenced_languages` に `onsa` を足し、コードブロックの中を Onsa として強調する）。閉じても内容は残る。高さは `g:onsa_chat_prompt_height`（既定 10）。
 - 既に開いていれば、入力欄へ移動するだけにする。
+- 入力欄の分割は、端末を起動する（または隠れた端末を表示し直す）**前**に作る。起動の直後に端末の大きさが変わると、エージェントが画面を描き直して表示が乱れ、端末の履歴に同じ内容が重なって残るため。
+- エージェントの画面は罫線（`╭─╮` など）で組まれている。罫線は East Asian Ambiguous の文字なので、`'ambiwidth'` が `double` だと Vim の端末は 2 桁と数え、1 桁のつもりで描くエージェントの画面が崩れる。プラグインは `'ambiwidth'` を変えない（全体の設定のため）。説明書で `single` にするよう案内する。
 
 ### 8.3 操作
 
@@ -761,6 +763,7 @@ Onsa の中の `render`（flow ごとに生成される関数。§4 の要約版
 | 選んだコードを入力欄に足す | `:'<,'>Onsa chat add`（ソースのバッファで） | — |
 | ファイルを指す文字を入力欄に足す | `:Onsa chat add`（範囲なし） | — |
 | 最後の検査の診断を入力欄に足す | `:Onsa chat diag` | — |
+| 端末の履歴をさかのぼる | `:Onsa chat log`（端末のウィンドウに移り、Terminal-Normal モードに入る。`i` か `a` で戻る） | — |
 | 閉じる | `:Onsa chat close` | `q`（ノーマル、入力欄が空のときだけ） |
 | エージェントを起動し直す | `:Onsa chat restart` | — |
 

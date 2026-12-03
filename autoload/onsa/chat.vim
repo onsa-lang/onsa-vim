@@ -24,7 +24,7 @@ const default_agents = {
   },
 }
 
-# :Onsa chat [open|send|add|diag|close|restart]
+# :Onsa chat [open|send|add|diag|log|close|restart]
 export def Command(args: string, line1: number, line2: number, range: number)
   const sub = trim(args)
   if sub == '' || sub == 'open'
@@ -35,12 +35,14 @@ export def Command(args: string, line1: number, line2: number, range: number)
     Add(line1, line2, range)
   elseif sub == 'diag'
     AddDiag()
+  elseif sub == 'log'
+    Log()
   elseif sub == 'close'
     Close()
   elseif sub == 'restart'
     Restart()
   else
-    throw 'onsa: 使い方: :Onsa chat [open|send|add|diag|close|restart]'
+    throw 'onsa: 使い方: :Onsa chat [open|send|add|diag|log|close|restart]'
   endif
 enddef
 
@@ -129,7 +131,7 @@ enddef
 def StartTerm(pkgroot: string)
   const cmd = AgentCommand()
   root = pkgroot
-  ShowTermWindow()
+  PlaceWindows()
   var env: dict<string> = {}
   const dir = util.OnsaDir()
   if dir != ''
@@ -146,6 +148,18 @@ def StartTerm(pkgroot: string)
   StartTimer()
 enddef
 
+# 端末用のウィンドウと（見えていなければ）入力欄を開き、端末用のウィンドウに移る。
+# 入力欄の分割を端末より先に作るのは、起動の直後や表示の直後に端末の大きさが変わると、
+# エージェントが画面を描き直して表示が乱れ、端末の履歴に同じ内容が重なって残るため。
+def PlaceWindows()
+  ShowTermWindow()
+  if empty(win_findbuf(PromptBuf()))
+    const tw = win_getid()
+    SplitPrompt()
+    win_gotoid(tw)
+  endif
+enddef
+
 # 端末用のウィンドウを開き、そこに移る
 def ShowTermWindow()
   const layout = util.Get('onsa_chat_layout', 'right')
@@ -160,7 +174,7 @@ def ShowTermWindow()
 enddef
 
 def ShowTerm()
-  ShowTermWindow()
+  PlaceWindows()
   execute $'buffer {term_buf}'
 enddef
 
@@ -175,6 +189,12 @@ def ShowPrompt()
   if !empty(tw)
     win_gotoid(tw[0])
   endif
+  SplitPrompt()
+enddef
+
+# 今のウィンドウの下に入力欄を開き、そこに移る
+def SplitPrompt()
+  const b = PromptBuf()
   belowright split
   execute $'resize {util.Get("onsa_chat_prompt_height", 10)}'
   execute $'buffer {b}'
@@ -199,12 +219,26 @@ export def Close()
   for b in [PromptBuf(), term_buf]
     if b > 0
       for w in win_findbuf(b)
-        if winnr('$') > 1
-          win_execute(w, 'close')
-        endif
+        util.CloseWindow(w)
       endfor
     endif
   endfor
+enddef
+
+# 端末の履歴をさかのぼる: 端末のウィンドウに移り、Terminal-Normal モードに入る。
+# 普通のバッファと同じく移動・検索・ヤンクができる。i か a で端末に戻る。
+def Log()
+  if term_buf <= 0 || !bufexists(term_buf)
+    throw 'onsa: エージェントの端末がありません（:Onsa chat）'
+  endif
+  if empty(win_findbuf(term_buf))
+    ShowTerm()
+  else
+    win_gotoid(win_findbuf(term_buf)[0])
+  endif
+  if TermRunning() && term_getstatus(term_buf) !~ 'normal'
+    feedkeys("\<C-w>N", 'n')
+  endif
 enddef
 
 def Restart()

@@ -77,7 +77,7 @@ onsa を呼ぶ前に、パッケージの変更済みのバッファを保存す
 	onsa test を走らせ、結果を onsa://test のバッファに出し、失敗を quickfix
 	に入れる。{フィルタ} はテストの完全な名前（`main "add"`）に含まれる文字。
 
-:Onsa chat [open|send|add|diag|close|restart]		*:Onsa-chat*
+:Onsa chat [open|send|add|diag|log|close|restart]		*:Onsa-chat*
 	AI チャット。|onsa-chat|
 
 :Onsa build
@@ -151,12 +151,21 @@ onsa を呼ぶ前に、パッケージの変更済みのバッファを保存す
 	:'<,'>Onsa chat add	選んだ行をコードブロックとして入力欄に足す
 	:Onsa chat add		今のファイルを指す文字（claude は @経路）を足す
 	:Onsa chat diag		最後の検査の診断を足す
+	:Onsa chat log		端末の履歴をさかのぼる（Terminal-Normal モード
+				に入る。移動・/ で検索・ヤンクができ、i か a
+				で端末に戻る）
 	:Onsa chat close	閉じる（エージェントは動いたまま）
 	:Onsa chat restart	エージェントを起動し直す
 
 claude には、このプラグインが持つ Onsa の要約版（primer/onsa-primer.md）を
 --append-system-prompt で渡す。|g:onsa_primer_file| |g:onsa_primer_command|
 エージェントが書き換えたファイルは、保存していないバッファを除いて読み直す。
+
+claude の画面は罫線（╭─╮ など）で組まれている。罫線は幅の決まっていない文字
+なので、'ambiwidth' が "double" だと Vim の端末は 2 桁と数え、1 桁のつもりで
+描く claude の画面が崩れる。チャットを使うときは 'ambiwidth' を "single" に
+し、端末のソフト側の設定（iTerm2 なら Ambiguous characters are double-width）
+とも合わせる。
 
 他のエージェントを使うときは |g:onsa_chat_agents| に足す: >
 
