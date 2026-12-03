@@ -288,6 +288,13 @@ def g:Test_chat_sends_the_prompt_to_the_terminal()
   assert_true(g:WaitFor(() => tb > 0 && join(getbufline(tb, 1, '$')) =~ 'hello onsa', 3000))
   assert_equal([''], getbufline(pb, 1, '$'))
   assert_equal(['hello onsa'], onsa#chat#History())
+  # 挿入モードで <C-s> で送ると、挿入モードのまま続けて書ける
+  win_gotoid(win_findbuf(pb)[0])
+  feedkeys("isecond\<C-s>next\<Esc>", 'xt')
+  assert_true(g:WaitFor(() => join(getbufline(tb, 1, '$')) =~ 'second', 3000))
+  assert_equal(['hello onsa', 'second'], onsa#chat#History())
+  assert_equal(['next'], getbufline(pb, 1, '$'))
+  deletebufline(pb, 1, '$')
   # 入力欄は端末より先に作るので、端末は起動したときの大きさのまま
   const tw = win_findbuf(tb)[0]
   assert_equal(winheight(tw), term_getsize(tb)[0])
@@ -307,6 +314,35 @@ def g:Test_chat_sends_the_prompt_to_the_terminal()
   execute $'bwipeout! {tb}'
   unlet g:onsa_chat_agents g:onsa_chat_agent g:onsa_chat_start_delay g:onsa_chat_submit_delay
   delete(root, 'rf')
+enddef
+
+def g:Test_chat_close_then_quit_stops_the_agent()
+  # :Onsa chat close はエージェントを動かしたまま閉じる。そのまま :q 一回で終えられること
+  # （E947 にならず、止めたエージェントの端末も開かない）。
+  # 子の Vim で確かめる（テストの Vim は終えられないため）。
+  const dir = tempname()
+  mkdir(dir, 'p')
+  const out = dir .. '/out.txt'
+  writefile([
+    'vim9script',
+    $'set runtimepath^={fnameescape(g:onsa_test_repo)}',
+    'runtime plugin/onsa.vim',
+    'set nomore noswapfile hidden',
+    "g:onsa_chat_agents = {sleep: {cmd: ['sleep', '100'], primer_args: []}}",
+    "g:onsa_chat_agent = 'sleep'",
+    'Onsa chat',
+    'Onsa chat close',
+    'try',
+    '  q',
+    'catch',
+    $'  writefile([v:exception], {string(out)})',
+    'endtry',
+    $'writefile(["終わらずに残った: " .. bufname()], {string(out)}, "a")',
+    'qa!',
+  ], dir .. '/child.vim')
+  system($'cd {shellescape(dir)} && vim -Nu NONE -i NONE -es -S child.vim </dev/null')
+  assert_false(filereadable(out), filereadable(out) ? join(readfile(out)) : '')
+  delete(dir, 'rf')
 enddef
 
 def g:Test_chat_agent_command_includes_the_primer()

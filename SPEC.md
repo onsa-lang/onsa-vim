@@ -747,7 +747,7 @@ Onsa の中の `render`（flow ごとに生成される関数。§4 の要約版
 └───────────────────────┴──────────────────────────┘
 ```
 
-- **エージェントの端末**: `term_start(エージェントのコマンド, {cwd: パッケージのルート})`。パッケージが無ければ `getcwd()`。起動の引数で Onsa の要約版を渡す（§9.3）。
+- **エージェントの端末**: `term_start(エージェントのコマンド, {cwd: パッケージのルート, term_kill: 'term'})`。パッケージが無ければ `getcwd()`。`:Onsa chat close` はエージェントを動かしたまま閉じるので、`term_kill` で Vim を終えるときに止める（無いと `:qa` が E947 で断られる）。起動の引数で Onsa の要約版を渡す（§9.3）。
   エージェントが `onsa` を自分で実行できるよう、`g:onsa_command` が経路で指定されていれば、そのディレクトリを端末の環境の `PATH` の先頭に足す（`term_start()` の `env`）。開発機では `onsa` が PATH に無いため（§2.1）。
 - **入力欄**: バッファ名 `onsa-chat://prompt`、`buftype=nofile`、`bufhidden=hide`、`noswapfile`、`filetype=markdown`（`g:markdown_fenced_languages` に `onsa` を足し、コードブロックの中を Onsa として強調する）。閉じても内容は残る。高さは `g:onsa_chat_prompt_height`（既定 10）。
 - 既に開いていれば、入力欄へ移動するだけにする。
@@ -759,7 +759,7 @@ Onsa の中の `render`（flow ごとに生成される関数。§4 の要約版
 | 操作 | コマンド | 入力欄の既定のキー |
 |---|---|---|
 | 開く・入力欄へ移る | `:Onsa chat` / `:Onsa chat open` | — |
-| 送る | `:Onsa chat send` | `<C-c><C-c>`（ノーマル・挿入）[Q-21] |
+| 送る | `:Onsa chat send` | `<C-s>`、`<C-c><C-c>`（ノーマル・挿入。挿入モードで送ったら挿入モードのまま）[Q-21] |
 | 選んだコードを入力欄に足す | `:'<,'>Onsa chat add`（ソースのバッファで） | — |
 | ファイルを指す文字を入力欄に足す | `:Onsa chat add`（範囲なし） | — |
 | 最後の検査の診断を入力欄に足す | `:Onsa chat diag` | — |

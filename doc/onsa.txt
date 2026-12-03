@@ -145,8 +145,9 @@ onsa を呼ぶ前に、パッケージの変更済みのバッファを保存す
 5. AI チャット					*onsa-chat*
 
 :Onsa chat で、右に AI のエージェント（既定は claude）の端末と、指示を書く
-入力欄（onsa-chat://prompt）を開く。入力欄に書いて <C-c><C-c>（または
-:Onsa chat send）で送る。
+入力欄（onsa-chat://prompt）を開く。入力欄に書いて <C-s> か <C-c><C-c>
+（または :Onsa chat send）で送る。キーはノーマルモードでも挿入モードでも
+使え、挿入モードで送ったときは挿入モードのまま次の指示を書ける。
 
 	:'<,'>Onsa chat add	選んだ行をコードブロックとして入力欄に足す
 	:Onsa chat add		今のファイルを指す文字（claude は @経路）を足す

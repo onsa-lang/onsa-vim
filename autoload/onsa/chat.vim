@@ -137,8 +137,11 @@ def StartTerm(pkgroot: string)
   if dir != ''
     env.PATH = dir .. ':' .. $PATH
   endif
-  term_buf = term_start(cmd, {curwin: true, cwd: root, env: env, term_finish: 'open',
-    term_name: 'onsa-chat://agent', norestore: true,
+  # term_kill: :Onsa chat close はエージェントを動かしたまま閉じるので、Vim を終えるときに止める
+  # （無いと、:qa が E947 で断られる）。
+  # term_finish は既定のまま: 'open' だと、終了時に止めたエージェントの端末が開き、:q で終われない。
+  term_buf = term_start(cmd, {curwin: true, cwd: root, env: env,
+    term_name: 'onsa-chat://agent', norestore: true, term_kill: 'term',
     exit_cb: (_, _) => StopTimer()})
   if term_buf <= 0
     throw 'onsa: エージェントの端末を開けません'
@@ -201,8 +204,11 @@ def SplitPrompt()
   setlocal filetype=markdown winfixheight
   if !get(b:, 'onsa_chat_maps', false)
     b:onsa_chat_maps = true
-    nnoremap <buffer> <silent> <C-c><C-c> <ScriptCmd>job.Guard(Send)<CR>
-    inoremap <buffer> <silent> <C-c><C-c> <Esc><ScriptCmd>job.Guard(Send)<CR>
+    # 挿入モードで送ったら、挿入モードのまま（空になった入力欄に続けて書ける）
+    for key in ['<C-c><C-c>', '<C-s>']
+      execute $'nnoremap <buffer> <silent> {key} <ScriptCmd>job.Guard(Send)<CR>'
+      execute $'inoremap <buffer> <silent> {key} <ScriptCmd>job.Guard(Send)<CR>'
+    endfor
     nnoremap <buffer> <silent> q <ScriptCmd>QuitIfEmpty()<CR>
   endif
 enddef
